@@ -1,23 +1,242 @@
-name: Build Android
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: flutter pub get
-      - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: app-release
-          path: build/app/outputs/flutter-apk/app-release.apk
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const dbUrl = 'https://barhemball-default-rtdb.firebaseio.com';
+final messenger = GlobalKey<ScaffoldMessengerState>();
+const gold = Color(0xFFF0B323);
+const steps = {'new': 'نوێ', 'ready': 'ئامادەیە', 'onway': 'بەڕێکەوت', 'done': 'گەیشت'};
+late SharedPreferences prefs;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(); // reads google-services.json
+  prefs = await SharedPreferences.getInstance();
+  runApp(MaterialApp(
+    scaffoldMessengerKey: messenger,
+    title: 'بەرهەمی باڵ',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(colorSchemeSeed: gold),
+    darkTheme: ThemeData(colorSchemeSeed: gold, brightness: Brightness.dark),
+    builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
+    home: const Home(),
+  ));
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  final db = FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: dbUrl);
+  final menu = FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: dbUrl).ref('items').onValue;
+  Map<String, Map> items = {};
+  final Map<String, int> cart = {};
+  String cat = 'هەموو';
+  List<String> mine = prefs.getStringList('mine') ?? [];
+
+  @override
+  void initState() {
+    super.initState();
+    setupNotifications();
+  }
+
+  Future<void> setupNotifications() async {
+    try {
+      final fm = FirebaseMessaging.instance;
+      await fm.requestPermission();
+      await fm.subscribeToTopic('all');
+      // Android does not show a system notification while the app is open
+      FirebaseMessaging.onMessage.listen((m) {
+        final n = m.notification;
+        if (n != null) {
+          messenger.currentState?.showSnackBar(SnackBar(content: Text('${n.title ?? ''}\n${n.body ?? ''}')));
+        }
+      });
+    } catch (e) {
+      debugPrint('notifications: $e');
+    }
+  }
+
+  num price(String id) => num.tryParse('${items[id]?['price']}') ?? 0;
+  num get total => cart.entries.fold(0, (a, e) => a + price(e.key) * e.value);
+
+  void change(String id, int d) => setState(() {
+        final q = (cart[id] ?? 0) + d;
+        q <= 0 ? cart.remove(id) : cart[id] = q;
+      });
+
+  Widget picture(String? src) {
+    final fallback = Image.asset('assets/ph.png', width: 72, height: 72);
+    if (src == null || src.isEmpty) return fallback;
+    try {
+      return src.startsWith('data:')
+          ? Image.memory(base64Decode(src.split(',').last), width: 72, height: 72, fit: BoxFit.cover)
+          : Image.network(src, width: 72, height: 72, fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback);
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  Widget tracking(String id) => StreamBuilder<DatabaseEvent>(
+        key: ValueKey(id),
+        stream: db.ref('orders/$id/status').onValue,
+        builder: (_, s) {
+          if (!s.hasData) return const SizedBox();
+          final v = s.data!.snapshot.value;
+          final text = v == null || v == 'cancelled' ? 'هەڵوەشێندرایەوە' : steps[v] ?? '$v';
+          return Card(
+            child: ListTile(
+              title: Text('داواکاری: $text'),
+              trailing: IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                  mine.remove(id);
+                  prefs.setStringList('mine', mine);
+                }),
+              ),
+            ),
+          );
+        },
+      );
+
+  Future<void> checkout() async {
+    final name = TextEditingController(text: prefs.getString('name'));
+    final phone = TextEditingController(text: prefs.getString('phone'));
+    final address = TextEditingController(text: prefs.getString('address'));
+    final note = TextEditingController();
+    var error = '';
+    var busy = false;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, update) => SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(sheet).viewInsets.bottom),
+          child: Column(children: [
+            for (final e in cart.entries)
+              Text('${items[e.key]?['name']} × ${e.value}'),
+            Text('کۆ: $total دینار', style: const TextStyle(fontWeight: FontWeight.bold)),
+            TextField(controller: name, decoration: const InputDecoration(labelText: 'ناو')),
+            TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'ژمارەی مۆبایل')),
+            TextField(controller: address, decoration: const InputDecoration(labelText: 'ناونیشان')),
+            TextField(controller: note, decoration: const InputDecoration(labelText: 'تێبینی')),
+            if (error.isNotEmpty) Text(error, style: const TextStyle(color: Colors.red)),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      // accept Kurdish and Arabic digits too
+                      final digits = phone.text.runes.where((c) => (c >= 48 && c <= 57) || (c >= 0x660 && c <= 0x669) || (c >= 0x6F0 && c <= 0x6F9)).length;
+                      if (name.text.trim().isEmpty || address.text.trim().isEmpty || digits < 10) {
+                        update(() => error = 'ناو، ناونیشان و ژمارەی مۆبایلی دروست پێویستن.');
+                        return;
+                      }
+                      update(() => busy = true);
+                      try {
+                        final r = db.ref('orders').push();
+                        await r.set({
+                          'name': name.text.trim(),
+                          'phone': phone.text.trim(),
+                          'address': address.text.trim(),
+                          'note': note.text.trim(),
+                          'items': [
+                            for (final e in cart.entries)
+                              {'id': e.key, 'name': items[e.key]?['name'], 'price': price(e.key), 'qty': e.value}
+                          ],
+                          'total': total,
+                          'status': 'new',
+                          'ts': DateTime.now().millisecondsSinceEpoch,
+                        }).timeout(const Duration(seconds: 20));
+                        prefs.setString('name', name.text.trim());
+                        prefs.setString('phone', phone.text.trim());
+                        prefs.setString('address', address.text.trim());
+                        if (!mounted) return;
+                        setState(() {
+                          mine = [r.key!, ...mine].take(5).toList();
+                          prefs.setStringList('mine', mine);
+                          cart.clear();
+                        });
+                        if (sheet.mounted) Navigator.pop(sheet);
+                      } catch (_) {
+                        if (sheet.mounted) {
+                          update(() {
+                            busy = false;
+                            error = 'ناردن سەرکەوتوو نەبوو. ئینتەرنێتەکەت بپشکنە.';
+                          });
+                        }
+                      }
+                    },
+              child: const Text('ناردنی داواکاری'),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('بەرهەمی باڵ'),
+        leading: Padding(padding: const EdgeInsets.all(6), child: Image.asset('assets/logo.png')),
+      ),
+      body: StreamBuilder<DatabaseEvent>(
+        stream: menu,
+        builder: (_, snap) {
+          if (snap.hasError) return const Center(child: Text('مینیوەکە بار نەبوو.'));
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          final raw = snap.data!.snapshot.value;
+          items = {
+            if (raw is Map)
+              for (final e in raw.entries)
+                if (e.value is Map && e.value['active'] != false) '${e.key}': e.value as Map
+          };
+          cart.removeWhere((id, _) => !items.containsKey(id));
+          final cats = {'هەموو', for (final i in items.values) if (i['cat'] != null && i['cat'] != '') '${i['cat']}'};
+          if (!cats.contains(cat)) cat = 'هەموو';
+          return ListView(padding: const EdgeInsets.all(12), children: [
+            ...mine.map(tracking),
+            Wrap(spacing: 8, children: [
+              for (final c in cats)
+                ChoiceChip(label: Text(c), selected: c == cat, onSelected: (_) => setState(() => cat = c)),
+            ]),
+            if (items.isEmpty) const Center(child: Text('هێشتا هیچ ئایتمێک نییە.')),
+            for (final e in items.entries)
+              if (cat == 'هەموو' || e.value['cat'] == cat)
+                Card(
+                  child: ListTile(
+                    leading: picture(e.value['img'] as String?),
+                    title: Text('${e.value['name']}'),
+                    subtitle: Text('${e.value['desc'] ?? ''}\n${price(e.key)} دینار'),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (cart.containsKey(e.key)) ...[
+                        IconButton(icon: const Icon(Icons.remove), onPressed: () => change(e.key, -1)),
+                        Text('${cart[e.key]}'),
+                      ],
+                      IconButton(icon: const Icon(Icons.add_circle), onPressed: () => change(e.key, 1)),
+                    ]),
+                  ),
+                ),
+          ]);
+        },
+      ),
+      bottomNavigationBar: cart.isEmpty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: FilledButton(onPressed: checkout, child: Text('سەبەتە — $total دینار')),
+              ),
+            ),
+    );
+  }
+}
