@@ -1,0 +1,22 @@
+name: berhemyball
+description: Barhamy Bal ordering app
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  firebase_core: ^3.6.0
+  firebase_database: ^11.1.4
+  firebase_messaging: ^15.1.3
+  shared_preferences: ^2.3.2
+  url_launcher: ^6.3.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo.png
+    - assets/ph.png
