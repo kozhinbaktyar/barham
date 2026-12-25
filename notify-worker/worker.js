@@ -1,4 +1,5 @@
-// Cloudflare Worker: sends a push notification to the customer after staff change an order's status.
+// Cloudflare Worker: sends a push notification to the customer after staff change an order's status,
+// and offers to all customers.
 // Needs one secret: FIREBASE_SERVICE_ACCOUNT (the service account JSON).
 const DB = "https://barhemball-default-rtdb.asia-southeast1.firebasedatabase.app";
 const API_KEY = "AIzaSyDSsIuDFMBivodKyHieeE9-atFJbktLyZk"; // public web config key
@@ -46,8 +47,10 @@ export default {
     if (request.method !== "POST") return reply(405, "POST only");
     try {
       const idToken = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
-      const { orderId } = await request.json();
-      if (!idToken || !/^[A-Za-z0-9_-]+$/.test(orderId || "")) return reply(400, "bad request");
+      const { orderId, offer } = await request.json();
+      const title = String(offer?.title || "").trim().slice(0, 60);
+      const text = String(offer?.body || "").trim().slice(0, 200);
+      if (!idToken || (offer ? !title || !text : !/^[A-Za-z0-9_-]+$/.test(orderId || ""))) return reply(400, "bad request");
 
       // Who is calling? Google checks the sign-in token for us.
       const who = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + API_KEY, {
@@ -68,17 +71,39 @@ export default {
       };
 
       // Only staff may send notifications.
-      if (!(await read("staff/" + uid + "/role"))) return reply(403, "not staff");
+      const role = await read("staff/" + uid + "/role");
+      if (!role) return reply(403, "not staff");
 
-      const order = await read("orders/" + orderId);
-      const body = TEXT[order?.status];
-      if (!body || !order.token) return reply(200, "nothing to send");
-
-      const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + sa.project_id + "/messages:send", {
+      const send = (target) => fetch("https://fcm.googleapis.com/v1/projects/" + sa.project_id + "/messages:send", {
         method: "POST",
         headers: { ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify({ message: { token: order.token, notification: { title: "بەرهەمی باڵ", body }, android: { priority: "HIGH" } } }),
+        body: JSON.stringify({ message: { ...target, android: { priority: "HIGH" } } }),
       });
+
+      // Offers go to every known phone, through one FCM topic.
+      if (offer) {
+        if (role !== "admin") return reply(403, "admin only");
+        const [saved, orders] = await Promise.all([read("tokens"), read("orders")]);
+        const tokens = [...new Set([...Object.keys(saved || {}), ...Object.values(orders || {}).map((o) => o.token).filter(Boolean)])];
+        if (!tokens.length) return reply(200, "no phones");
+        for (let n = 0; n < tokens.length; n += 1000) {
+          const added = await fetch("https://iid.googleapis.com/iid/v1:batchAdd", {
+            method: "POST",
+            headers: { ...auth, access_token_auth: "true", "Content-Type": "application/json" },
+            body: JSON.stringify({ to: "/topics/offers", registration_tokens: tokens.slice(n, n + 1000) }),
+          });
+          if (!added.ok) return reply(502, "topic " + added.status);
+        }
+        const sent = await send({ topic: "offers", notification: { title, body: text } });
+        return sent.ok ? reply(200, "sent") : reply(502, "fcm " + sent.status);
+      }
+
+      const order = await read("orders/" + orderId);
+      const custom = (await read("settings/notify")) || {};
+      const body = TEXT[order?.status] && (custom[order.status] || TEXT[order.status]);
+      if (!body || !order.token) return reply(200, "nothing to send");
+
+      const sent = await send({ token: order.token, notification: { title: custom.title || "بەرهەمی باڵ", body } });
       return sent.ok ? reply(200, "sent") : reply(502, "fcm " + sent.status);
     } catch (e) {
       console.error(e.message);
