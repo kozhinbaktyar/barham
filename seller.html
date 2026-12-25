@@ -271,7 +271,12 @@ function renderOrders(){
   <ul>${(o.items||[]).map(i=>`<li>${esc(i.name)} × ${i.qty}</li>`).join("")}</ul>
   <div class="row"><b>${money(o.total)}</b><select data-s="${id}" style="width:auto">${Object.entries(STAT).filter(([k])=>role!=="delivery"||k===o.status||["onway","done"].includes(k)).map(([k,v])=>`<option value="${k}"${k===o.status?" selected":""}>${v}</option>`).join("")}</select><button data-p="${id}">چاپکردن</button></div></div>`}).join("");
 }
-$("olist").onchange=e=>{if(e.target.dataset.s)update(ref(db,"orders/"+e.target.dataset.s),{status:e.target.value})};
+const NOTIFY="https://berhemyball-notify.kozhinbaktear.workers.dev";
+async function notify(orderId){
+  try{await fetch(NOTIFY,{method:"POST",headers:{Authorization:"Bearer "+await auth.currentUser.getIdToken(),"Content-Type":"application/json"},body:JSON.stringify({orderId})})}
+  catch(e){console.warn("notification not sent",e)}
+}
+$("olist").onchange=async e=>{const id=e.target.dataset.s;if(!id)return;await update(ref(db,"orders/"+id),{status:e.target.value});notify(id)};
 $("olist").onclick=e=>{const p=e.target.dataset.p;if(p)printOrder(p)};
 function printOrder(id){
   const o=orders[id];if(!o)return;
