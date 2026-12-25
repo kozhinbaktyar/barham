@@ -82,6 +82,7 @@ nav button{border-radius:99px;font-weight:600}
   <button data-t="report">ڕاپۆرت</button>
   <button data-t="staff">ستاف</button>
   <button data-t="qr">QR مێزەکان</button>
+  <button data-t="notify">ئاگادارکردنەوە</button>
 </nav>
 <main>
 <section id="t-orders"><p id="oempty" class="muted">هێشتا داواکاری نییە. داواکاری نوێ لێرە دەردەکەوێت و چاپ دەکرێت.</p><div id="olist"></div></section>
@@ -120,6 +121,21 @@ nav button{border-radius:99px;font-weight:600}
     <div class="row" style="margin-top:12px"><button class="pri" id="qgo">دروستکردنی QR</button><button id="qpr">چاپکردن</button></div>
   </div>
   <div class="grid" id="qgrid"></div>
+</section>
+
+<section id="t-notify" class="hide">
+  <div class="box"><h2 style="margin-top:0">ناردنی ئۆفەر / ئاگاداری</h2>
+    <label for="ot">سەردێڕ</label><input id="ot" maxlength="60" value="بەرهەمی باڵ">
+    <label for="ob">دەق</label><textarea id="ob" rows="3" maxlength="200"></textarea>
+    <p id="omsg" class="muted" role="status"></p>
+    <div class="row"><button class="pri" id="osend">ناردن بۆ هەموو کڕیاران</button><button id="ohide">لابردنی ئۆفەر لە وێب</button></div></div>
+  <div class="box"><h2 style="margin-top:0">نووسینی ئاگادارکردنەوەی داواکاری</h2>
+    <label for="m_title">سەردێڕ</label><input id="m_title" maxlength="60">
+    <label for="m_ready">کاتێک ئامادەیە</label><input id="m_ready" maxlength="150">
+    <label for="m_onway">کاتێک بەڕێکەوت</label><input id="m_onway" maxlength="150">
+    <label for="m_done">کاتێک گەیشت</label><input id="m_done" maxlength="150">
+    <label for="m_cancelled">کاتێک هەڵوەشایەوە</label><input id="m_cancelled" maxlength="150">
+    <p id="mmsg" class="muted" role="status"></p><button class="pri" id="msave">پاشەکەوتکردن</button></div>
 </section>
 
 <section id="t-report" class="hide">
@@ -164,7 +180,7 @@ const money=n=>Number(n||0).toLocaleString("en")+" دینار";
 const STAT={new:"نوێ",ready:"ئامادەیە",onway:"بەڕێکەوت",done:"گەیشت",cancelled:"هەڵوەشاوە"};
 const mail=v=>v.includes("@")?v:v+"@berhemyball.app";
 const ROLE={admin:"بەڕێوەبەر",cashier:"کاشێر",delivery:"دلیڤەری",waiter:"گارسۆن"};
-const PERM={admin:["orders","items","report","staff","qr"],cashier:["orders","report"],delivery:["orders"],waiter:["orders"]};
+const PERM={admin:["orders","items","report","staff","qr","notify"],cashier:["orders","report"],delivery:["orders"],waiter:["orders"]};
 let role="",me={},staff={};
 let items={},orders={},imgData="",started=false,printed=new Set(),first=true;
 
@@ -206,12 +222,13 @@ $("tabs").onclick=e=>{
   const t=e.target.dataset.t;if(!t)return;
   try{localStorage.setItem("bb_tab",t)}catch{}
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));
-  ["orders","items","report","staff","qr"].forEach(k=>$("t-"+k).classList.toggle("hide",k!==t));
+  ["orders","items","report","staff","qr","notify"].forEach(k=>$("t-"+k).classList.toggle("hide",k!==t));
   if(t==="report")report();
 };
 
 /* ---- realtime listeners ---- */
 function listen(){
+  if(role==="admin")onValue(ref(db,"settings/notify"),s=>{const v=s.val()||{};for(const k in DEF)$("m_"+k).value=v[k]||DEF[k]});
   if(role==="admin")onValue(ref(db,"staff"),s=>{staff=s.val()||{};renderStaff()});
   onValue(ref(db,"items"),s=>{items=s.val()||{};renderItems()});
   onValue(ref(db,"orders"),s=>{
@@ -305,6 +322,32 @@ function renderStaff(){
 }
 $("slist").onchange=e=>{if(e.target.dataset.r)update(ref(db,"staff/"+e.target.dataset.r),{role:e.target.value})};
 $("slist").onclick=e=>{const id=e.target.dataset.x;if(id&&confirm("ئەم ستافە چیتر ناتوانێت بچێتە ژوورەوە. بەردەوام بیت؟"))remove(ref(db,"staff/"+id))};
+
+/* ---- notifications ---- */
+const DEF={title:"بەرهەمی باڵ",ready:"داواکارییەکەت ئامادەیە",onway:"داواکارییەکەت بەڕێکەوت",done:"داواکارییەکەت گەیشت. نۆشی گیانت بێت!",cancelled:"داواکارییەکەت هەڵوەشێندرایەوە"};
+$("msave").onclick=async()=>{
+  const v={};for(const k in DEF)v[k]=$("m_"+k).value.trim()||DEF[k];
+  try{await set(ref(db,"settings/notify"),v);$("mmsg").textContent="پاشەکەوت کرا ✓"}
+  catch{$("mmsg").textContent="پاشەکەوت نەکرا. Rulesـی Firebase بپشکنە."}
+};
+$("osend").onclick=async()=>{
+  const title=$("ot").value.trim()||DEF.title,body=$("ob").value.trim();
+  if(!body){$("omsg").textContent="دەقی ئۆفەرەکە بنووسە.";return}
+  if(!confirm("بۆ هەموو کڕیاران بنێردرێت؟"))return;
+  $("osend").disabled=true;$("omsg").textContent="دەنێردرێت...";
+  try{
+    await set(ref(db,"settings/offer"),{title,body,ts:Date.now()});
+    const r=await fetch(NOTIFY,{method:"POST",headers:{Authorization:"Bearer "+await auth.currentUser.getIdToken(),"Content-Type":"application/json"},body:JSON.stringify({offer:{title,body}})});
+    const j=await r.json();
+    if(!r.ok)throw new Error(j.msg);
+    $("omsg").textContent=j.msg==="sent"?"نێردرا ✓":"لە وێب دانرا، بەڵام هێشتا هیچ مۆبایلێک تۆمار نەکراوە.";
+    $("ob").value="";
+  }catch(e){$("omsg").textContent="ناردن سەرکەوتوو نەبوو: "+e.message}
+  $("osend").disabled=false;
+};
+$("ohide").onclick=async()=>{
+  try{await remove(ref(db,"settings/offer"));$("omsg").textContent="لابرا ✓"}catch{$("omsg").textContent="لانەبرا."}
+};
 
 /* ---- table QR ---- */
 $("qu").value=location.href.split(/[?#]/)[0].replace(/[^/]*$/,"")+"table.html";
