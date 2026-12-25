@@ -215,7 +215,7 @@ $("send").onclick=async()=>{
   $("send").disabled=true;$("err").textContent="";
   try{
     const r=push(ref(db,"orders")),ts=Date.now();
-    await set(r,{name,phone,address,note,items:list,total:total(),status:"new",ts});
+    await set(r,{name,phone,address,note,items:list,total:total(),status:"new",ts,token:window.bbToken||null});
     mine.unshift({id:r.key,ts});mine=mine.slice(0,5);store.set("bb_mine",mine);watch(r.key);
     store.set("bb_cust",{name,phone,address});cart={};$("nt").value="";bar();render();
     $("form").classList.add("hide");$("done").classList.remove("hide");

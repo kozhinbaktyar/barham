@@ -6,8 +6,20 @@ const out = path.join(__dirname, "www");
 fs.mkdirSync(out, { recursive: true });
 for (const f of ["logo.png", "ph.png", "icon-192.png", "icon-512.png"])
   fs.copyFileSync(path.join(root, f), path.join(out, f));
+// Ask for notification permission and keep this phone's push token for new orders.
+const push = `<script>
+(async () => {
+  const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
+  if (!P) return;
+  await P.addListener("registration", t => { window.bbToken = t.value; });
+  if ((await P.requestPermissions()).receive === "granted") await P.register();
+})();
+</script>
+`;
+
 // The "install app" button makes no sense inside the installed app.
 const html = fs.readFileSync(path.join(root, "customer.html"), "utf8")
   .replace("</head>", "<style>#inst{display:none!important}</style>\n</head>")
-  .replace(/^if\("serviceWorker"in navigator\).*$/m, "");
+  .replace(/^if\("serviceWorker"in navigator\).*$/m, "")
+  .replace("</body>", () => push + "</body>");
 fs.writeFileSync(path.join(out, "index.html"), html);

@@ -4,7 +4,8 @@
   "private": true,
   "dependencies": {
     "@capacitor/android": "^8",
-    "@capacitor/core": "^8"
+    "@capacitor/core": "^8",
+    "@capacitor/push-notifications": "^8"
   },
   "devDependencies": {
     "@capacitor/cli": "^8"

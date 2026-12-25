@@ -1,6 +1,15 @@
 {
-  "appId": "com.berhemyball.app",
+  "appId": "com.berhemyball.berhemyball",
   "appName": "بەرهەمی باڵ",
   "webDir": "www",
-  "backgroundColor": "#000000"
+  "backgroundColor": "#000000",
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  }
 }

@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "28607978321",
+    "firebase_url": "https://barhemball-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "barhemball",
+    "storage_bucket": "barhemball.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:28607978321:android:6cbc2a99f38d0cbb1d1170",
+        "android_client_info": {
+          "package_name": "com.berhemyball.berhemyball"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAo2TQpz6K8T6N5lFT5JGZU4R-_8oRd4_U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

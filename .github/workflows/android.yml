@@ -29,6 +29,7 @@ jobs:
       - run: npx cap add android
       - run: command -v convert || (sudo apt-get update && sudo apt-get install -y imagemagick)
       - run: bash icons.sh
+      - run: cp google-services.json android/app/
       - run: sed -i "s/versionCode 1$/versionCode ${GITHUB_RUN_NUMBER}/" android/app/build.gradle
       - run: ./gradlew assembleDebug
         working-directory: android-app/android
