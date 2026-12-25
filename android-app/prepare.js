@@ -11,7 +11,7 @@ const push = `<script>
 (async () => {
   const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
   if (!P) return;
-  await P.addListener("registration", t => { window.bbToken = t.value; });
+  await P.addListener("registration", t => { window.bbToken = t.value; fetch("https://barhemball-default-rtdb.asia-southeast1.firebasedatabase.app/tokens/" + t.value + ".json", { method: "PUT", body: "true" }).catch(() => {}); });
   if ((await P.requestPermissions()).receive === "granted") await P.register();
 })();
 </script>
