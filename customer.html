@@ -105,6 +105,7 @@ footer b{display:block}footer img{border-radius:50%}
 <body>
 <header><h1><img src="logo.png" alt="" width="44" height="44"><span>بەرهەمی باڵ</span></h1><button id="inst">دابەزاندنی ئەپ</button></header>
 <div id="track"></div>
+<div id="offer" class="trk hide"><b id="oft"></b><div id="ofb"></div></div>
 <section class="hero"><div class="in">
   <img class="ph" src="logo.png" alt="بەرهەمی باڵ" width="320" height="320">
   <div class="tx"><h2>برژا، ماسی و کەبابی گەرم و تازە</h2><p>لە بەرهەمی باڵ بە ئاگری ڕاستەقینە ئامادە دەکرێت، تا بەردەم دەرگاکەت.</p><a href="#menu">ئێستا داوا بکە</a></div>
@@ -222,6 +223,12 @@ $("send").onclick=async()=>{
   }catch{$("err").textContent="ناردن سەرکەوتوو نەبوو. ئینتەرنێتەکەت بپشکنە و دووبارە هەوڵ بدەرەوە."}
   $("send").disabled=false;
 };
+
+/* offer */
+onValue(ref(db,"settings/offer"),s=>{
+  const o=s.val();$("offer").classList.toggle("hide",!o);
+  $("oft").textContent=o?.title||"";$("ofb").textContent=o?.body||"";
+},()=>{});
 
 /* order tracking */
 const FLOW=["new","ready","onway","done"],LBL={new:"نوێ",ready:"ئامادەیە",onway:"بەڕێکەوت",done:"گەیشت"};
