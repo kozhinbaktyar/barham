@@ -1,0 +1,48 @@
+name: iOS IPA (unsigned)
+
+on:
+  push:
+    branches: [ios-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      # A free Apple ID cannot use push notifications, so leave the plugin out.
+      - run: npm uninstall @capacitor/push-notifications
+      - run: npm install @capacitor/ios@^8
+      - run: node prepare.js
+      - run: npx cap add ios
+      - name: Icon and splash screen
+        run: |
+          assets=ios/App/App/Assets.xcassets
+          sips -z 1024 1024 ../icon-maskable-512.png --out "$assets/AppIcon.appiconset/AppIcon-512@2x.png"
+          sips -z 600 600 ../icon-512.png --out /tmp/splash.png
+          sips -p 2732 2732 --padColor 000000 /tmp/splash.png
+          for f in "$assets"/Splash.imageset/*.png; do cp /tmp/splash.png "$f"; done
+      - run: npx cap sync ios
+      - run: >
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release
+          -destination 'generic/platform=iOS' -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO build
+      - name: Package the IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry berhemyball.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: berhemyball-ipa
+          path: android-app/berhemyball.ipa

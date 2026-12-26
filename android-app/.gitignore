@@ -3,3 +3,7 @@ www/
 android/
 *.jks
 *.keystore
+ios/
+build/
+Payload/
+*.ipa
