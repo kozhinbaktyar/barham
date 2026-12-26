@@ -118,17 +118,8 @@ footer b{display:block}footer img{border-radius:50%}
 
 
 <script type="module">
-import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {getDatabase,ref,onValue,push,set} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
-const db=getDatabase(initializeApp({
-  apiKey:"AIzaSyDSsIuDFMBivodKyHieeE9-atFJbktLyZk",
-  authDomain:"barhemball.firebaseapp.com",
-  databaseURL:"https://barhemball-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId:"barhemball",
-  storageBucket:"barhemball.firebasestorage.app",
-  messagingSenderId:"28607978321",
-  appId:"1:28607978321:web:fa430bfc935b0c7c1d1170"
-}));
+import {getDatabase,ref,onValue,push,set} from "./lite.js";
+const db=getDatabase();
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>Number(n||0).toLocaleString("en")+" دینار";
@@ -159,7 +150,7 @@ function render(){
   $("featbox").classList.toggle("hide",!fe.length||cat!=="هەموو");
   $("feat").innerHTML=fe.map(card).join("");
   $("grid").innerHTML=ids.filter(i=>cat==="هەموو"||items[i].cat===cat).map(card).join("");
-  bar();if(!$("cart").classList.contains("hide"))lines();
+  bar();if(!$("cart").classList.contains("hide")&&$("done").classList.contains("hide"))lines();
 }
 function bar(){
   store.set("bbt_cart",cart);
@@ -198,8 +189,7 @@ $("send").onclick=async()=>{
     const r=push(ref(db,"orders")),ts=Date.now();
     await set(r,{type:"dinein",table,name:name||("مێز "+table),phone:"",address:"",note,items:list,total:total(),status:"new",ts});
     mine.unshift({id:r.key,ts});mine=mine.slice(0,5);store.set("bbt_mine",mine);watch(r.key);
-    store.set("bbt_cust",{name});cart={};$("nt").value="";bar();render();
-    $("form").classList.add("hide");$("done").classList.remove("hide");
+    store.set("bbt_cust",{name});cart={};$("nt").value="";$("form").classList.add("hide");$("done").classList.remove("hide");bar();render();
   }catch{$("err").textContent="ناردن سەرکەوتوو نەبوو. ئینتەرنێتەکەت بپشکنە و دووبارە هەوڵ بدەرەوە."}
   $("send").disabled=false;
 };

@@ -4,7 +4,7 @@ const path = require("path");
 const root = path.join(__dirname, "..");
 const out = path.join(__dirname, "www");
 fs.mkdirSync(out, { recursive: true });
-for (const f of ["logo.png", "ph.png", "icon-192.png", "icon-512.png"])
+for (const f of ["logo.png", "ph.png", "icon-192.png", "icon-512.png", "config.js", "lite.js", "keys.js"])
   fs.copyFileSync(path.join(root, f), path.join(out, f));
 // Ask for notification permission and keep this phone's push token for new orders.
 const push = `<script>
