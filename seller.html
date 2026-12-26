@@ -140,13 +140,17 @@ nav button{border-radius:99px;font-weight:600}
 
 <section id="t-report" class="hide">
   <div class="box row">
-    <select id="rtype" style="width:auto"><option value="day">ڕۆژانە</option><option value="month">مانگانە</option></select>
-    <input id="rday" type="date" style="width:auto"><input id="rmon" type="month" class="hide" style="width:auto">
+    <select id="rtype" style="width:auto"><option value="day">ڕۆژانە</option><option value="week">هەفتانە</option><option value="month">مانگانە</option></select>
+    <input id="rday" type="date" style="width:auto"><input id="rmon" type="month" class="hide" style="width:auto"><button id="rfresh">نوێکردنەوە</button>
   </div>
+  <p id="rerr" class="err"></p>
   <div class="row" style="margin-bottom:16px">
     <div class="box stat"><div class="muted">کۆی داهات</div><div class="big" id="rsum">0</div></div>
     <div class="box stat"><div class="muted">ژمارەی داواکاری</div><div class="big" id="rcnt">0</div></div>
   </div>
+  <div class="box hide" id="rdaybox"><h2 style="margin-top:0">ڕۆژەکان</h2><div style="overflow-x:auto"><table><thead><tr><th>ڕۆژ</th><th>داواکاری</th><th>داهات</th></tr></thead><tbody id="rdays"></tbody></table></div></div>
+  <button id="rmore" class="hide">وردەکاریی داواکارییەکانی ئەم ڕۆژە</button>
+  <div id="rlist"></div>
   <div class="box"><h2 style="margin-top:0">فرۆشتنی ئایتمەکان</h2>
     <div style="overflow-x:auto"><table><thead><tr><th>ئایتم</th><th>ژمارەی فرۆشراو</th><th>داهات</th></tr></thead><tbody id="rrows"></tbody></table></div>
     <p id="rempty" class="muted hide">لەم ماوەیەدا هیچ فرۆشتنێک نییە.</p></div>
@@ -160,8 +164,9 @@ nav button{border-radius:99px;font-weight:600}
 <script type="module">
 import {initializeApp,getApps} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,setPersistence,browserLocalPersistence,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getDatabase,ref,get,onValue,push,set,update,remove} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+import {getDatabase,ref,get,onValue,push,set,update,remove,query,orderByKey,startAt,endAt} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
+import {keyAt} from "./keys.js";
 const cfg={
   apiKey:"AIzaSyDSsIuDFMBivodKyHieeE9-atFJbktLyZk",
   authDomain:"barhemball.firebaseapp.com",
@@ -231,12 +236,12 @@ function listen(){
   if(role==="admin")onValue(ref(db,"settings/notify"),s=>{const v=s.val()||{};for(const k in DEF)$("m_"+k).value=v[k]||DEF[k]});
   if(role==="admin")onValue(ref(db,"staff"),s=>{staff=s.val()||{};renderStaff()});
   onValue(ref(db,"items"),s=>{items=s.val()||{};renderItems()});
-  onValue(ref(db,"orders"),s=>{
+  // Only the last two days; older orders are read by the report when asked.
+  onValue(query(ref(db,"orders"),orderByKey(),startAt(keyAt(Date.now()-2*86400000))),s=>{
     orders=s.val()||{};renderOrders();
     const ids=Object.keys(orders);
     if(first){ids.forEach(i=>printed.add(i));first=false}
     else ids.filter(i=>!printed.has(i)).forEach(i=>{printed.add(i);beep();if($("auto").checked)printOrder(i)});
-    report();
   });
 }
 function beep(){try{const c=new AudioContext(),o=c.createOscillator();o.connect(c.destination);o.frequency.value=880;o.start();setTimeout(()=>{o.stop();c.close()},350)}catch{}}
@@ -281,7 +286,7 @@ $("ilist").onclick=async e=>{
 
 /* ---- orders ---- */
 function renderOrders(){
-  const ids=Object.keys(orders).sort((a,b)=>orders[b].ts-orders[a].ts);
+  const ids=Object.keys(orders).filter(i=>orders[i].status!=="done"&&orders[i].status!=="cancelled").sort((a,b)=>orders[b].ts-orders[a].ts);
   $("oempty").classList.toggle("hide",!!ids.length);
   $("olist").innerHTML=ids.map(id=>{const o=orders[id];return `<div class="box"><div class="row"><b>${o.type==="dinein"?"مێز "+esc(o.table):esc(o.name)}</b>${o.phone?`<a href="tel:${esc(o.phone)}" dir="ltr">${esc(o.phone)}</a>`:""}<span class="muted">${new Date(o.ts).toLocaleString("en-GB")}</span><span class="tag">${STAT[o.status]||""}</span></div>
   <div class="muted">${o.type==="dinein"?(o.name&&o.name!=="مێز "+o.table?esc(o.name):""):esc(o.address)}${o.note?" — "+esc(o.note):""}</div>
@@ -368,20 +373,61 @@ $("qpr").onclick=()=>{
 };
 
 /* ---- reports ---- */
-const today=new Date().toLocaleDateString("en-CA");
+// Only the chosen days are downloaded. Totals of days older than two days are
+// kept on this device, so they are downloaded once.
+const dayKey=ms=>new Date(ms).toLocaleDateString("en-CA");
+const dayStart=k=>new Date(k+"T00:00:00").getTime();
+const nextDay=k=>{const d=new Date(k+"T12:00:00");d.setDate(d.getDate()+1);return dayKey(d)};
+const SAVED="tx_days";
+let saved={};try{saved=JSON.parse(localStorage.getItem(SAVED))||{}}catch{}
+let dayOrders=null,run=0;
+const today=dayKey(Date.now());
 $("rday").value=today;$("rmon").value=today.slice(0,7);
-$("rtype").onchange=()=>{const m=$("rtype").value==="month";$("rday").classList.toggle("hide",m);$("rmon").classList.toggle("hide",!m);report()};
-$("rday").onchange=$("rmon").onchange=report;
-function report(){
-  const m=$("rtype").value==="month",key=m?$("rmon").value:$("rday").value,len=key.length;
-  const list=Object.values(orders).filter(o=>o.status!=="cancelled"&&new Date(o.ts).toLocaleDateString("en-CA").slice(0,len)===key);
-  const by={};let sum=0;
-  list.forEach(o=>{sum+=o.total||0;(o.items||[]).forEach(i=>{const r=by[i.name]||(by[i.name]={q:0,m:0});r.q+=i.qty;r.m+=i.qty*i.price})});
-  $("rsum").textContent=money(sum);$("rcnt").textContent=list.length;
-  const rows=Object.entries(by).sort((a,b)=>b[1].q-a[1].q);
+function rangeDays(){
+  const t=$("rtype").value,out=[];
+  if(t==="month"){const m=$("rmon").value;if(!m)return out;for(let k=m+"-01";k.startsWith(m)&&k<=today;k=nextDay(k))out.push(k);return out}
+  const end=$("rday").value;if(!end)return out;
+  const d=new Date(end+"T12:00:00");if(t==="week")d.setDate(d.getDate()-6);
+  for(let k=dayKey(d);k<=end&&k<=today;k=nextDay(k))out.push(k);
+  return out;
+}
+const ordersBetween=async(from,to)=>Object.values((await get(query(ref(db,"orders"),orderByKey(),startAt(keyAt(from-3600000)),endAt(keyAt(to+3600000)+"zzzzzzzzzzzz")))).val()||{}).filter(o=>o.ts>=from&&o.ts<to);
+function summary(list){
+  const r={sum:0,cnt:0,by:{}};
+  list.filter(o=>o.status!=="cancelled").forEach(o=>{r.cnt++;r.sum+=o.total||0;(o.items||[]).forEach(i=>{const x=r.by[i.name]||(r.by[i.name]={q:0,m:0});x.q+=i.qty;x.m+=i.qty*i.price})});
+  return r;
+}
+async function report(){
+  const me_=++run,days=rangeDays(),one=$("rtype").value==="day",old=dayKey(Date.now()-2*86400000);
+  dayOrders=null;$("rlist").innerHTML="";$("rmore").classList.add("hide");$("rsum").textContent="...";$("rcnt").textContent="...";$("rdays").innerHTML="";$("rrows").innerHTML="";$("rempty").classList.add("hide");$("rerr").textContent="";
+  const need=days.filter(k=>one||!(k<old&&saved[k]));
+  const got={};
+  try{
+    if(need.length){
+      const list=await ordersBetween(dayStart(need[0]),dayStart(nextDay(need[need.length-1])));
+      need.forEach(k=>{const l=list.filter(o=>dayKey(o.ts)===k);got[k]=summary(l);if(k<old)saved[k]=got[k];if(one)dayOrders=l});
+      try{localStorage.setItem(SAVED,JSON.stringify(saved))}catch{}
+    }
+  }catch(e){if(me_===run)$("rerr").textContent="ڕاپۆرت بار نەبوو. ئینتەرنێت بپشکنە.";return}
+  if(me_!==run)return;
+  const total={sum:0,cnt:0,by:{}};
+  days.forEach(k=>{const d=got[k]||saved[k];total.sum+=d.sum;total.cnt+=d.cnt;for(const n in d.by){const x=total.by[n]||(total.by[n]={q:0,m:0});x.q+=d.by[n].q;x.m+=d.by[n].m}});
+  $("rsum").textContent=money(total.sum);$("rcnt").textContent=total.cnt;
+  $("rdaybox").classList.toggle("hide",one);
+  if(!one)$("rdays").innerHTML=days.map(k=>{const d=got[k]||saved[k];return `<tr><td><button data-d="${k}">${k}</button></td><td>${d.cnt}</td><td>${money(d.sum)}</td></tr>`}).reverse().join("");
+  $("rmore").classList.toggle("hide",!(one&&dayOrders&&dayOrders.length));
+  const rows=Object.entries(total.by).sort((a,b)=>b[1].q-a[1].q);
   $("rrows").innerHTML=rows.map(([n,r])=>`<tr><td>${esc(n)}</td><td>${r.q}</td><td>${money(r.m)}</td></tr>`).join("");
   $("rempty").classList.toggle("hide",!!rows.length);
 }
+$("rtype").onchange=()=>{const m=$("rtype").value==="month";$("rday").classList.toggle("hide",m);$("rmon").classList.toggle("hide",!m);report()};
+$("rday").onchange=$("rmon").onchange=report;
+$("rdays").onclick=e=>{const k=e.target.dataset.d;if(!k)return;$("rtype").value="day";$("rday").value=k;$("rtype").onchange()};
+$("rfresh").onclick=()=>{saved={};try{localStorage.removeItem(SAVED)}catch{}report()};
+$("rmore").onclick=()=>{
+  $("rlist").innerHTML=[...dayOrders].sort((a,b)=>b.ts-a.ts).map(o=>`<div class="box"><div class="row"><b>${o.type==="dinein"?"مێز "+esc(o.table):esc(o.name)}</b><span class="muted">${new Date(o.ts).toLocaleTimeString("en-GB")}</span><span class="tag">${STAT[o.status]||""}</span></div><ul>${(o.items||[]).map(i=>`<li>${esc(i.name)} × ${i.qty}</li>`).join("")}</ul><b>${money(o.total)}</b></div>`).join("");
+  $("rmore").classList.add("hide");
+};
 </script>
 </body>
 </html>
